@@ -3,6 +3,7 @@
 package dev.imranr.obtainium
 
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
@@ -28,8 +29,8 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 /**
- * The native surface is intentionally tiny: the capabilities below 
- * have no Flutter-plugin equivalent. Everything else (intent dispatch, 
+ * The native surface is intentionally tiny: the capabilities below
+ * have no Flutter-plugin equivalent. Everything else (intent dispatch,
  * foreground tracking, install verification, batching) lives in Dart.
  */
 class MainActivity : FlutterActivity() {
@@ -37,6 +38,7 @@ class MainActivity : FlutterActivity() {
         const val EXTERNAL_INSTALL_CHANNEL = "dev.imranr.obtainium/external_install"
         const val DOCUMENT_TREE_CHANNEL = "dev.imranr.obtainium/document_tree"
         const val CERTIFICATE_CHANNEL = "dev.imranr.obtainium/certificate"
+        const val DOWNLOADER_CHANNEL = "obtainium/downloader"
         const val APK_MIME = "application/vnd.android.package-archive"
 
         /** Request code for tracked external-installer launches. */
@@ -297,6 +299,68 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DOWNLOADER_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "enqueueDownload" -> {
+                    try {
+                        val url = call.argument<String>("url")!!
+                        val fileName = call.argument<String>("fileName")!!
+                        val subDir = call.argument<String>("subDir") ?: "Obtainium"
+
+                        val request = DownloadManager.Request(Uri.parse(url))
+                            .setTitle(fileName)
+                            .setDescription("Obtainium")
+                            .setNotificationVisibility(
+                                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                            )
+                            .setDestinationInExternalPublicDir(
+                                Environment.DIRECTORY_DOWNLOADS,
+                                "$subDir/$fileName",
+                            )
+                            .setAllowedOverMetered(true)
+                            .setAllowedOverRoaming(false)
+
+                        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        val id = dm.enqueue(request)
+                        result.success(id)
+                    } catch (e: Exception) {
+                        result.error("ENQUEUE_FAILED", e.message, null)
+                    }
+                }
+                "queryDownload" -> {
+                    val id = call.argument<Long>("id")!!
+                    val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val cursor = dm.query(DownloadManager.Query().setFilterById(id))
+                    if (cursor != null && cursor.moveToFirst()) {
+                        val status = cursor.getInt(
+                            cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS),
+                        )
+                        val localUri = cursor.getString(
+                            cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI),
+                        )
+                        val reason = cursor.getInt(
+                            cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON),
+                        )
+                        cursor.close()
+                        result.success(
+                            mapOf(
+                                "status" to status,
+                                "localUri" to localUri,
+                                "reason" to reason,
+                            ),
+                        )
+                    } else {
+                        result.success(null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         pendingShareIntent?.let {
             super.onNewIntent(it)
             pendingShareIntent = null
