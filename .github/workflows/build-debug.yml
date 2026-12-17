@@ -23,6 +23,17 @@ jobs:
           channel: 'stable'
           cache: true
 
+      # 👇 新增：缓存 Gradle 依赖，避免每次重新下载触发 429 限流
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Get dependencies
         run: flutter pub get
 
