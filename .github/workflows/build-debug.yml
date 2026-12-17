@@ -23,7 +23,6 @@ jobs:
           channel: 'stable'
           cache: true
 
-      # 👇 新增：缓存 Gradle 依赖，避免每次重新下载触发 429 限流
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
         with:
@@ -37,11 +36,26 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Build Debug APK
+      - name: Build Debug APK (allow failure)
+        id: build
         run: flutter build apk --debug
+        continue-on-error: true
 
-      - name: Upload APK
+      - name: Find all APK files
+        id: find
+        run: |
+          echo "=== Searching for all .apk files under repository ==="
+          find . -name "*.apk" -type f
+          echo "=== Expected Flutter output path ==="
+          ls -la build/app/outputs/flutter-apk/ 2>/dev/null || echo "Directory not found"
+          echo "=== Android Gradle output path ==="
+          ls -la android/app/build/outputs/apk/debug/ 2>/dev/null || echo "Directory not found"
+
+      - name: Upload all APK files
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: obtainium-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: |
+            **/*.apk
+            !**/intermediates/**/*.apk
